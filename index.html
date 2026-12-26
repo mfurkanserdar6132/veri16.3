@@ -4807,10 +4807,10 @@ const daysSince = (iso) => {
 const isOpenStatus = (s) => s === 'Açık' || s === 'Yapılıyor';
 
 function collectDashboard(project) {
-  const t = { units: 0, handed: 0, unitsWithOpen: 0, unchecked: 0, open: 0, doing: 0, closed7: 0, stale: 0 };
+  const t = { units: 0, handed: 0, shops: 0, unitsWithOpen: 0, unchecked: 0, open: 0, doing: 0, closed7: 0, stale: 0 };
   const parcels = [], byWork = new Map(), openList = [];
   [...project.parcels].sort((a, b) => naturalSortStr(a.parsel, b.parsel)).forEach(pa => {
-    const p = { id: pa.id, label: `${pa.ada} / ${pa.parsel}`, units: 0, handed: 0, unitsWithOpen: 0, open: 0, stale: 0, gwDone: 0, gwAppl: 0, gwBlocks: 0 };
+    const p = { id: pa.id, label: `${pa.ada} / ${pa.parsel}`, units: 0, handed: 0, shops: 0, unitsWithOpen: 0, open: 0, stale: 0, gwDone: 0, gwAppl: 0, gwBlocks: 0 };
     const addDefect = (d, where) => {
       if (isOpenStatus(d.status)) {
         d.status === 'Açık' ? t.open++ : t.doing++;
@@ -4827,7 +4827,7 @@ function collectDashboard(project) {
       b.floors.forEach(f => f.units.forEach(u => {
         const info = getUnitStatusInfo(u);
         t.units++; p.units++;
-        if (info.isHandedOver) { t.handed++; p.handed++; }
+        if (info.isHandedOver) { t.handed++; p.handed++; if (uiShop(u)) { t.shops++; p.shops++; } }
         if (info.openCount || info.progressCount) { t.unitsWithOpen++; p.unitsWithOpen++; }
         if (info.code === 'gray') t.unchecked++;
         u.rooms.forEach(r => r.defects.forEach(d => addDefect(d, {
@@ -4889,7 +4889,7 @@ function buildDashboardHTML(project) {
       ${head}
       <div class="px-4 pb-4 space-y-4 border-t border-slate-100 pt-3">
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-          ${card('Bağımsız bölüm', t.units, `${t.handed} teslim (%${pct(t.handed, t.units)})`, 'sky')}
+          ${card('Bağımsız bölüm', t.units, `${t.handed} teslim (%${pct(t.handed, t.units)}): ${uiHandedText(t.handed, t.shops)}`, 'sky')}
           ${card('Açık eksik', t.open, `${t.doing} yapılıyor`, t.open ? 'red' : 'slate')}
           ${card('Eksikli daire', t.unitsWithOpen, `toplam ${t.units} daire içinde`, t.unitsWithOpen ? 'amber' : 'slate')}
           ${card('Son 7 günde kapanan', t.closed7, 'tamamlanan / onaylanan', 'green')}
@@ -4918,7 +4918,7 @@ function buildDashboardHTML(project) {
                     <tr class="hover:bg-slate-50 cursor-pointer" onclick="nav={projectId:'${jsArg(project.id)}',parcelId:'${jsArg(p.id)}',blockId:null,unitId:null,roomId:null};render();">
                       <td class="p-2 font-bold text-slate-900 whitespace-nowrap">${escapeHtml(p.label)}</td>
                       <td class="p-2 text-right">${p.units}</td>
-                      <td class="p-2 text-right text-sky-800 font-semibold">${p.handed} <span class="text-slate-400 font-normal">%${pct(p.handed, p.units)}</span></td>
+                      <td class="p-2 text-right text-sky-800 font-semibold">${p.handed} <span class="text-slate-400 font-normal">%${pct(p.handed, p.units)}</span>${p.handed ? `<span class="block text-slate-500 font-normal whitespace-nowrap">${uiHandedText(p.handed, p.shops)}</span>` : ''}</td>
                       <td class="p-2 text-right ${p.unitsWithOpen ? 'text-amber-800 font-semibold' : 'text-slate-400'}">${p.unitsWithOpen}</td>
                       <td class="p-2 text-right ${p.open ? 'k-ekt font-bold' : 'text-slate-400'}">${p.open}</td>
                       <td class="p-2 text-right ${p.stale ? 'k-ekt font-bold' : 'text-slate-400'}">${p.stale}</td>
@@ -6345,11 +6345,15 @@ const IC = { next: uiI('<path d="M9 5l7 7-7 7"/>'), plus: uiI('<path d="M12 5v14
 const uiFloor = (n) => String(n).replace(/\s*Kat$/i, '') === 'Zemin' ? 'Zemin' : String(n).replace(/Kat$/i, 'kat');
 
 /* ---- Veri okuma ---- */
+// Teslim sayıları daire (konut) ve ticari olarak ayrı yazılır
+const uiHandedText = (all, shops) => `${all - shops} daire, ${shops} ticari`;
+const uiHandedOf = (i) => [i.units > i.shops && `${i.handed - i.handedShops}/${i.units - i.shops} daire`, i.shops && `${i.handedShops}/${i.shops} ticari`].filter(Boolean).join(', ');
 function uiBlockInfo(b) {
-  const r = { units: 0, handed: 0, open: 0, withOpen: 0, gs: generalStats(b) };
+  const r = { units: 0, handed: 0, shops: 0, handedShops: 0, open: 0, withOpen: 0, gs: generalStats(b) };
   b.floors.forEach(f => f.units.forEach(u => {
     const i = getUnitStatusInfo(u), o = i.openCount + i.progressCount;
     r.units++; if (i.isHandedOver) r.handed++;
+    if (uiShop(u)) { r.shops++; if (i.isHandedOver) r.handedShops++; }
     if (o) { r.open += o; r.withOpen++; }
   }));
   return r;
@@ -6436,14 +6440,14 @@ switchMainTab = function (tab) {
 /* ---- Harita ---- */
 function uiPaint(i) {
   if (UI.mode === 'eksik') return i.open === 0 ? ['#FFFFFF', ''] : [i.open < 10 ? '#FBD0B2' : '#F2762E', i.open];
-  if (UI.mode === 'teslim') return [i.handed === 0 ? '#FFFFFF' : i.handed < i.units ? '#B5DAD3' : '#0F6B62', `${i.handed}/${i.units}`];
+  if (UI.mode === 'teslim') return [i.handed === 0 ? '#FFFFFF' : i.handed < i.units ? '#B5DAD3' : '#0F6B62', i.handed ? [i.handed > i.handedShops && `${i.handed - i.handedShops} D`, i.handedShops && `${i.handedShops} T`].filter(Boolean).join(', ') : '0'];
   if (i.gs.empty === GW_ALL.length) return ['#FFFFFF', ''];
   return [i.gs.pct >= 70 ? '#1F6482' : i.gs.pct >= 40 ? '#86AFC0' : '#D3E0E5', `%${i.gs.pct}`];
 }
 const UI_LEG = {
   is: [['#D3E0E5', '%40 altı'], ['#86AFC0', '%40–69'], ['#1F6482', '%70 ve üstü']],
   eksik: [['#FFFFFF', 'Kayıt yok'], ['#FBD0B2', '1–9 eksik'], ['#F2762E', '10 ve üstü']],
-  teslim: [['#FFFFFF', 'Teslim yok'], ['#B5DAD3', 'Bir kısmı'], ['#0F6B62', 'Tamamı']]
+  teslim: [['#FFFFFF', 'Teslim yok'], ['#B5DAD3', 'Bir kısmı'], ['#0F6B62', 'Tamamı'], ['', 'D: daire, T: ticari']]
 };
 function uiMapHTML(list, infos) {
   const ink = '#10242E';
@@ -6508,7 +6512,7 @@ function uiMode(v) { UI.mode = v; uiRemember(); render(); }
 function uiPane(v) { UI.pane = v; uiRemember(); render(); }
 const uiMapBlock = (list, infos) => `
   <div class="e-mode">${uiSeg(UI.mode, [['is', 'İlerleme'], ['eksik', 'Eksikler'], ['teslim', 'Teslim']], 'uiMode')}
-    <div class="e-leg">${UI_LEG[UI.mode].map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')}</div></div>
+    <div class="e-leg">${UI_LEG[UI.mode].map(([c, t]) => `<span>${c ? `<i style="background:${c}"></i>` : ''}${t}</span>`).join('')}</div></div>
   <div class="e-mapw"><div class="e-map">${uiMapHTML(list, infos)}</div>
     <div class="e-zoom"><button type="button" aria-label="Yakınlaştır" onclick="uiZoom(.25)">+</button><button type="button" aria-label="Uzaklaştır" onclick="uiZoom(-.25)">−</button><button type="button" aria-label="Genişliğe sığdır" onclick="uiZoom(0)">${IC.fit}</button></div></div>`;
 const uiGsText = (g) => g.empty === GW_ALL.length ? 'Genel işler henüz girilmedi' : `${g.done} iş kalemi bitti, ${g.doing} sürüyor, ${g.notStarted + g.empty} başlamadı`;
@@ -6520,8 +6524,10 @@ function uiRenderHome(c, project) {
   const { parcel, block } = list.find(x => x.block.id === UI.sel.b), i = infos.get(block.id);
   const open = `uiGo('${jsArg(parcel.id)}','${jsArg(block.id)}')`, gen = `uiGeneral('${jsArg(parcel.id)}','${jsArg(block.id)}')`;
   const total = project.parcels.reduce((t, p) => t + p.blocks.reduce((s, b) => s + b.floors.reduce((a, f) => a + f.units.length, 0), 0), 0);
-  uiHead('Merkez 16 3. Etap', `${total} bağımsız bölüm, ${project.parcels.reduce((t, p) => t + p.blocks.length, 0)} blok, ${handedTotal()} teslim`);
-  const facts = `${i.open ? `<b>${i.open} eksik</b> (${i.withOpen} dairede)` : 'Eksik kaydı yok'}, ${i.handed}/${i.units} teslim`;
+  const all = { h: 0, s: 0 };
+  project.parcels.forEach(p => p.blocks.forEach(b => { const x = infos.get(b.id) || uiBlockInfo(b); all.h += x.handed; all.s += x.handedShops; }));
+  uiHead('Merkez 16 3. Etap', `${total} bölüm, teslim: ${uiHandedText(all.h, all.s)}`);
+  const facts = `${i.open ? `<b>${i.open} eksik</b> (${i.withOpen} dairede)` : 'Eksik kaydı yok'}<br>Teslim: ${uiHandedOf(i)}`;
   if (!uiWide()) {
     c.innerHTML = `<div class="e e-home">${uiMapBlock(list, infos)}
       <section class="e-sheet" aria-label="Seçili blok">
@@ -6532,18 +6538,18 @@ function uiRenderHome(c, project) {
       </section></div>`;
     return uiMapWire();
   }
-  let done = 0, doing = 0, appl = 0, opens = 0, handed = 0;
+  let done = 0, doing = 0, appl = 0, opens = 0;
   const parc = [...project.parcels].sort((a, b) => naturalSortStr(a.parsel, b.parsel)).map(p => {
-    const t = { d: 0, a: 0, u: 0, o: 0, h: 0 };
-    p.blocks.forEach(b => { const x = infos.get(b.id) || uiBlockInfo(b); t.d += x.gs.done; t.a += x.gs.applicable; t.u += x.units; t.o += x.open; t.h += x.handed; doing += x.gs.doing; });
-    done += t.d; appl += t.a; opens += t.o; handed += t.h;
+    const t = { d: 0, a: 0, u: 0, o: 0, h: 0, s: 0 };
+    p.blocks.forEach(b => { const x = infos.get(b.id) || uiBlockInfo(b); t.d += x.gs.done; t.a += x.gs.applicable; t.u += x.units; t.o += x.open; t.h += x.handed; t.s += x.handedShops; doing += x.gs.doing; });
+    done += t.d; appl += t.a; opens += t.o;
     const pct = t.a ? Math.round(t.d / t.a * 100) : 0;
-    return `<button type="button" class="e-pr" aria-pressed="${p.id === parcel.id}" ${p.blocks[0] ? `onclick="uiPick('${jsArg(p.id)}','${jsArg(p.blocks[0].id)}')"` : ''}><span><b>Parsel ${H(p.parsel)}</b><span class="m" style="width:auto">${p.blocks.length} blok, ${t.u} bölüm</span></span><span><span class="e-bar" style="flex:1;height:8px"><i style="width:${pct}%"></i></span><b style="width:42px;text-align:right">%${pct}</b></span><span class="m" style="font-size:14px;justify-content:flex-start">${t.o ? t.o + ' eksik' : 'Eksik kaydı yok'}, ${t.h} teslim</span></button>`;
+    return `<button type="button" class="e-pr" aria-pressed="${p.id === parcel.id}" ${p.blocks[0] ? `onclick="uiPick('${jsArg(p.id)}','${jsArg(p.blocks[0].id)}')"` : ''}><span><b>Parsel ${H(p.parsel)}</b><span class="m" style="width:auto">${p.blocks.length} blok, ${t.u} bölüm</span></span><span><span class="e-bar" style="flex:1;height:8px"><i style="width:${pct}%"></i></span><b style="width:42px;text-align:right">%${pct}</b></span><span class="m" style="font-size:14px;justify-content:flex-start">${t.o ? t.o + ' eksik' : 'Eksik kaydı yok'}<br>Teslim: ${t.h ? uiHandedText(t.h, t.s) : 'yok'}</span></button>`;
   }).join('');
   const L = { 'Başlanmadı': ['Başlamadı', '#fff'], 'Devam': ['Sürüyor', '#F6DC98'], 'Tamamlandı': ['Bitti', '#86AFC0'], na: ['Yok', '#EEF2F4'], '': ['Girilmedi', '#fff'] }, ord = ['Devam', 'Başlanmadı', '', 'Tamamlandı', 'na'];
   const works = GW_ALL.map(w => { const v = block[w.key] || {}; return { t: w.item, s: v.na ? 'na' : v.s || '' }; }).sort((a, b) => ord.indexOf(a.s) - ord.indexOf(b.s));
   c.innerHTML = `<div class="e">
-    <div class="e-hd"><div><h1>Genel ilerleme %${appl ? Math.round(done / appl * 100) : 0}</h1><p>${appl} iş kaleminden ${done} tanesi bitti, ${doing} tanesi sürüyor. ${opens} bekleyen eksik var, ${total} bölümün ${handed} tanesi teslim edildi.</p></div>
+    <div class="e-hd"><div><h1>Genel ilerleme %${appl ? Math.round(done / appl * 100) : 0}</h1><p>${appl} iş kaleminden ${done} tanesi bitti, ${doing} tanesi sürüyor. ${opens} bekleyen eksik var, ${total} bölümün ${all.h} tanesi teslim edildi: <b>${uiHandedText(all.h, all.s)}</b>.</p></div>
       <div class="e-links"><button type="button" data-y class="e-b s d" onclick="switchMainTab('reports')">Raporlar</button></div></div>
     <div class="e-off"><section><h2 style="margin-bottom:12px">Parseller</h2>${parc}</section>
       <section class="e-mapc">${uiMapBlock(list, infos)}</section>
@@ -8080,8 +8086,8 @@ function uiHandedList(parcel, block) {
   const list = txHanded().list.filter(x => x.block === block);
   if (!list.length) return '<div class="e-emp">Bu blokta teslim edilen daire yok.</div>';
   const none = list.filter(x => !x.unit.buyerName).length;
-  return `<div class="e-card" style="padding:4px 16px 14px"><h2 style="padding:12px 0 4px">Teslim edilen ${list.length} daire</h2>
-    ${list.map(({ unit: u }) => `<button type="button" class="e-row" onclick="uiGo('${jsArg(parcel.id)}','${jsArg(block.id)}','${jsArg(u.id)}')"><span style="min-width:0"><b>Daire ${H(u.number)}</b><span class="m" style="display:block;font-size:14px;overflow-wrap:anywhere">${H(buyerText(u) || 'Teslim alan girilmemiş')}</span></span><span class="r">${u.handoverDate ? H(formatDateTR(u.handoverDate)) : 'Tarih yok'}${IC.next}</span></button>`).join('')}
+  return `<div class="e-card" style="padding:4px 16px 14px"><h2 style="padding:12px 0 4px">Teslim edilen: ${uiHandedText(list.length, list.filter(x => uiShop(x.unit)).length)}</h2>
+    ${list.map(({ unit: u }) => `<button type="button" class="e-row" onclick="uiGo('${jsArg(parcel.id)}','${jsArg(block.id)}','${jsArg(u.id)}')"><span style="min-width:0"><b>${uiShop(u) ? 'Dükkan' : 'Daire'} ${H(u.number)}</b><span class="m" style="display:block;font-size:14px;overflow-wrap:anywhere">${H(buyerText(u) || 'Teslim alan girilmemiş')}</span></span><span class="r">${u.handoverDate ? H(formatDateTR(u.handoverDate)) : 'Tarih yok'}${IC.next}</span></button>`).join('')}
     <div class="e-links" data-y style="margin-top:12px">${none ? `<button type="button" class="e-b s" onclick="openExcelModal()">Adları tutanak Excel'inden al</button>` : ''}<button type="button" class="e-b s" onclick="switchMainTab('reports')">Raporlar</button></div></div>`;
 }
 (function () { // saha mühendisi kullanamaz
