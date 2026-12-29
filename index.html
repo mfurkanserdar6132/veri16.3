@@ -7952,7 +7952,7 @@ function uiRenderReports(c) {
   const card = (R) => `<div class="e-card" style="padding:4px 16px;margin-bottom:20px">${R.map(([t, d, x, p, extra], i) => `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 0;${i < R.length - 1 ? 'border-bottom:1px solid #e2e8f0' : ''}"><div style="flex:1 1 220px;min-width:0"><b style="font-size:17px">${t}</b><div class="m" style="font-size:14px;margin-top:2px;line-height:1.35">${d}</div>${extra || ''}</div><div style="display:flex;gap:8px">${x ? `<button type="button" class="e-b s" onclick="${x}">Excel</button>` : ''}${p ? `<button type="button" class="e-b s d" onclick="${p}">PDF</button>` : ''}</div></div>`).join('')}</div>`;
   c.innerHTML = `<div class="e e-list"><div class="e-pad"><h1 class="e-wide" style="margin-bottom:6px">Raporlar</h1>
     <p class="m" style="margin:0 0 16px;font-size:15px">Daire eksik tespit tutanağı her dairenin kendi sayfasındadır.</p>
-    <h2 style="margin-bottom:8px">Haftalık</h2>${card(HAFTALIK)}<h2 style="margin-bottom:8px">Diğer raporlar</h2>${card(DIGER)}<h2 style="margin-bottom:8px">Hak sahibi listesi</h2>${card([['Hak sahibi listesi, Emlak Konut veri giriş dosyası', `Teslim edilen bütün daire ve dükkanlar (${txHanded().list.length}) "HAK SAHİBİ LİSTESİ" sayfasına yazılır, önce daireler; dosyanın biçimi, diğer sayfaları ve makroları aynı kalır`, 'exportHakListesi()', '']])}</div></div>
+    <h2 style="margin-bottom:8px">Haftalık</h2>${card(HAFTALIK)}<h2 style="margin-bottom:8px">Diğer raporlar</h2>${card(DIGER)}<h2 style="margin-bottom:8px">Hak sahibi listesi</h2>${card([['Veri giriş dosyası, daireler', `Teslim edilen ${txHanded().list.filter(hakKind('d')).length} daire "HAK SAHİBİ LİSTESİ" sayfasına yazılır, ticariler eklenmez; dosyanın biçimi, diğer sayfaları ve makroları aynı kalır`, "exportHakListesi('d')", ''], ['Veri giriş dosyası, ticariler', `Teslim edilen ${txHanded().list.filter(hakKind('s')).length} dükkan aynı biçimde ayrı bir Excel'e yazılır`, "exportHakListesi('s')", '']])}</div></div>
     <div id="e-rep-old" style="max-width:1040px;margin:0 auto;padding:0 16px 24px"></div>`;
   renderReportsView(c.querySelector('#e-rep-old'));
 }
@@ -9082,7 +9082,7 @@ function hakVerify(bytes, rows) {
   }));
 }
 let hakBusy = false;
-async function exportHakListesi(kind) {
+async function exportHakListesi(kind = 'd') { // daireler ve ticariler hiçbir zaman aynı dosyaya yazılmaz
   if (uiSaha()) return showToast('Bu işlem için yetkiniz yok.', 'error');
   if (hakBusy) return;
   hakBusy = true;
@@ -9124,7 +9124,7 @@ function hakDownload(extra, kind) {
   try {
     const rows = hakRows(extra, kind); if (!rows.length) return showToast('Teslim edilen daire yok.', 'error');
     const bytes = hakWorkbook(rows); hakVerify(bytes, rows);
-    waDownload(new Blob([bytes], { type: 'application/vnd.ms-excel.sheet.macroEnabled.12' }), `HATAY_EMLAK_KONUT_VERİ_GİRİŞİ_SİSTEMİ_163_ETAP_${kind === 's' ? 'DÜKKANLAR_' : ''}${todayFormattedTR()}.xlsm`);
+    waDownload(new Blob([bytes], { type: 'application/vnd.ms-excel.sheet.macroEnabled.12' }), `HATAY_EMLAK_KONUT_VERİ_GİRİŞİ_SİSTEMİ_163_ETAP_${kind === 's' ? 'TİCARİ_' : ''}${todayFormattedTR()}.xlsm`);
     const nm = rows.filter(d => d.N === '').length;
     showToast(`${rows.length} ${kind === 's' ? 'dükkan' : kind ? 'daire' : 'bölüm'} dosyaya yazıldı ve kontrol edildi.${nm ? ` ${nm} satırda muvafakat sütunu boş.` : ''}`, 'success');
   } catch (e) { console.error('Hak sahibi listesi hatası:', e); showToast('Hak sahibi listesi hazırlanamadı: ' + e.message, 'error'); }
